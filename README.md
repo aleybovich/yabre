@@ -569,6 +569,28 @@ By utilizing the decision callback, you can gain visibility into the decision-ma
 
 Please note that the decision callback is an optional feature, and you can choose to omit it if you don't require detailed insights into the rule execution process.
 
+## Limiting condition evaluations
+
+Conditions that lead back to each other (`a → b → a`) can form a loop that never ends. Validation reports such loops but doesn't prevent the rules from running, and without a limit an endless loop would run forever.
+
+To prevent this, a run may evaluate any one condition at most 10,000 times by default. If it is about to evaluate a condition more often than that, it stops and returns an error naming the condition. Each condition is counted separately, so the total length of a run is not limited, and loops that end within the limit work normally. The counts start at zero for each `RunRules` or `RunRulesWithTrace` call and are not shared between concurrent runs.
+
+Counts are not reset when a loop ends, so nested loops add up: an inner loop of 100 rounds inside an outer loop of 200 evaluates the inner condition 20,000 times and needs a higher limit.
+
+Use the `WithMaxConditionEvaluations` option to raise the limit for long-running loops or lower it to stop runaway rules sooner:
+
+```go
+runner, err := yabre.NewRulesRunnerFromLibrary(
+    library,
+    "my-rule-set",
+    &context,
+    yabre.WithMaxConditionEvaluations[MyContext](50_000))
+```
+
+The limit must be at least 1; any other value makes the constructor return an error. Conditions are evaluated one after another rather than recursively, so long runs do not use more stack. An execution trace still grows with every evaluation.
+
+The limit counts condition evaluations, not time: it does not stop an endless loop inside a single JavaScript function, such as `while (true) {}`.
+
 ## Structured Execution Trace
 
 For machine-readable audit trails and rule debugging, the engine provides `RunRulesWithTrace` which returns a `[]TraceEntry` alongside the updated context. Each entry records what happened at a single condition evaluation step:

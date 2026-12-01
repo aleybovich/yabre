@@ -37,7 +37,7 @@ func CheckFunctionSignature(fn any, argTypes []reflect.Type, returnTypes []refle
 func checkVariadicAnySignature(fn any) (bool, error) {
 	fnType := reflect.TypeOf(fn)
 
-	if fnType.Kind() != reflect.Func {
+	if fnType == nil || fnType.Kind() != reflect.Func {
 		return false, errors.New("not a function")
 	}
 

@@ -1,0 +1,8 @@
+name: regression-03-context-null
+conditions:
+  replace:
+    default: true
+    check: |
+      function() { context = null; return true; }
+    true:
+      terminate: true

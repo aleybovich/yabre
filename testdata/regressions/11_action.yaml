@@ -1,0 +1,20 @@
+name: regression-11-action
+conditions:
+  first:
+    default: true
+    check: |
+      function() { return true; }
+    true:
+      next: second
+  second:
+    check: |
+      function() { return true; }
+    true:
+      action: |
+        function() { throw new Error("action failed"); }
+      next: third
+  third:
+    check: |
+      function() { return true; }
+    true:
+      terminate: true

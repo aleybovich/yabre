@@ -1,0 +1,8 @@
+name: regression-06-debug
+conditions:
+  log:
+    default: true
+    check: |
+      function() { debug("hello"); return true; }
+    true:
+      terminate: true

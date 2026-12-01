@@ -1,0 +1,18 @@
+name: regression-13-two-loops
+
+conditions:
+  first_loop:
+    default: true
+    check: |
+      function() { context.N++; return context.N < context.Limit; }
+    true:
+      next: first_loop
+    false:
+      next: second_loop
+  second_loop:
+    check: |
+      function() { context.N++; return context.N < 2 * context.Limit; }
+    true:
+      next: second_loop
+    false:
+      terminate: true

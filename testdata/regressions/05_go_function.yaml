@@ -1,0 +1,8 @@
+name: regression-05-go-function
+conditions:
+  call:
+    default: true
+    check: |
+      function() { fn(); return true; }
+    true:
+      terminate: true

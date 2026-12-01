@@ -1,0 +1,24 @@
+name: regression-11-check
+conditions:
+  first:
+    default: true
+    check: |
+      function() { return true; }
+    true:
+      action: |
+        function() {}
+      next: second
+  second:
+    type: switch
+    check: |
+      function() { return "go"; }
+    cases:
+      go:
+        next: third
+      default:
+        terminate: true
+  third:
+    check: |
+      function() { throw new Error("check failed"); }
+    true:
+      terminate: true

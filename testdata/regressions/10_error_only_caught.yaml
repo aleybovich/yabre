@@ -1,0 +1,11 @@
+name: regression-10-error-only-caught
+conditions:
+  call:
+    default: true
+    check: |
+      function() {
+        try { fn(); } catch (e) { context.Caught = true; }
+        return true;
+      }
+    true:
+      terminate: true

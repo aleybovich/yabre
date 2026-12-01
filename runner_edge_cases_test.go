@@ -96,13 +96,9 @@ conditions:
       next: "condition1"  # Creates a circular reference
 `
 	_, valResult := createLibraryFromYAML(t, yamlRules, "circular-refs.yaml")
-	assert.Len(t, valResult.Errors, 2)
+	require.Len(t, valResult.Errors, 1)
 	assert.Empty(t, valResult.Warnings)
-	// Map iteration order is non-deterministic, so check both errors are present
-	// regardless of order.
-	errMessages := valResult.Errors[0].Message + " " + valResult.Errors[1].Message
-	assert.Contains(t, errMessages, "condition 'condition1' is reachable from itself")
-	assert.Contains(t, errMessages, "condition 'condition2' is reachable from itself")
+	assert.Equal(t, "circular dependency detected: condition1 -> condition2 -> condition1", valResult.Errors[0].Message)
 }
 
 // Test JavaScript runtime errors

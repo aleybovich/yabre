@@ -1,0 +1,10 @@
+name: regression-01-finite-loop
+conditions:
+  count:
+    default: true
+    check: |
+      function() { context.N = context.N + 1; return context.N < context.Limit; }
+    true:
+      next: count
+    false:
+      terminate: true

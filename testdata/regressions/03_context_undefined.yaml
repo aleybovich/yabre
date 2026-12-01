@@ -1,0 +1,8 @@
+name: regression-03-context-undefined
+conditions:
+  replace:
+    default: true
+    check: |
+      function() { context = undefined; return true; }
+    true:
+      terminate: true

@@ -4,7 +4,29 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+
+	"github.com/dop251/goja"
 )
+
+var gojaPkgPath = reflect.TypeFor[goja.Runtime]().PkgPath()
+
+// recoverGoPanic converts a Go panic into an error. It must be deferred directly.
+// Panics raised by goja itself are JS exceptions in flight (e.g. thrown by a JS
+// callback that the Go function called) and are passed on unchanged.
+func recoverGoPanic(err *error) {
+	r := recover()
+	if r == nil {
+		return
+	}
+	t := reflect.TypeOf(r)
+	if t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if t.PkgPath() == gojaPkgPath {
+		panic(r)
+	}
+	*err = fmt.Errorf("panic recovered: %v", r)
+}
 
 // goFuncWrapper takes any function and returns a wrapper function with the signature `func(...any) (any, error)`.
 // It dynamically checks and converts input arguments, calls the original function, and handles its return values.
@@ -67,6 +89,10 @@ func goFuncWrapper(f any) func(...any) (any, error) {
 
 		switch len(results) {
 		case 1:
+			if fType.Out(0) == reflect.TypeFor[error]() {
+				returnErr, _ := results[0].Interface().(error)
+				return nil, returnErr
+			}
 			return results[0].Interface(), nil
 		case 2:
 			var returnErr error

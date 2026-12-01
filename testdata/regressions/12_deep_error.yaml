@@ -1,0 +1,13 @@
+name: regression-12-deep-error
+
+conditions:
+  loop:
+    default: true
+    check: |
+      function() {
+        context.N++;
+        if (context.N >= context.Limit) throw new Error("deep failure");
+        return true;
+      }
+    true:
+      next: loop

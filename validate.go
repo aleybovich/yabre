@@ -2,6 +2,8 @@ package yabre
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 )
 
@@ -80,79 +82,72 @@ func ValidateRules(rules *Rules) []ValidationIssue {
 	return issues
 }
 
-// detectConditionCycles traverses all paths through the condition graph using DFS.
-// For each condition, it follows both true.next and false.next edges.
-// If any path visits the same condition twice, that's a cycle.
+// detectConditionCycles finds cycles in the condition graph using DFS. Each edge that leads
+// back to a condition on the current path closes one cycle, so a cycle is reported once no
+// matter how many conditions it contains. Conditions are visited in sorted order to keep
+// the result stable between runs.
+//
+// When many cycles overlap, not every combination is listed, but a rule set with any cycle
+// always produces at least one issue.
 func detectConditionCycles(rules *Rules) []ValidationIssue {
 	var issues []ValidationIssue
+	var path []string
+	visited := make(map[string]bool)
 
-	// For each condition, try to find cycles starting from it
-	for name := range rules.Conditions {
-		path := make(map[string]bool)
-		if cycle := walkCondition(rules, name, path); cycle != nil {
-			issues = append(issues, *cycle)
+	var walk func(name string)
+	walk = func(name string) {
+		if start := slices.Index(path, name); start >= 0 {
+			issues = append(issues, newCycleIssue(path[start:]))
+			return
 		}
+		condition, ok := rules.Conditions[name]
+		if !ok || visited[name] {
+			// Dangling references are handled separately
+			return
+		}
+		visited[name] = true
+
+		path = append(path, name)
+		for _, next := range nextConditions(&condition) {
+			walk(next)
+		}
+		path = path[:len(path)-1]
 	}
 
-	// Deduplicate: a cycle A->B->A will be reported from both A and B.
-	// Keep only unique cycle messages.
-	seen := make(map[string]bool)
-	var deduplicated []ValidationIssue
-	for _, issue := range issues {
-		if !seen[issue.Message] {
-			seen[issue.Message] = true
-			deduplicated = append(deduplicated, issue)
-		}
+	for _, name := range slices.Sorted(maps.Keys(rules.Conditions)) {
+		walk(name)
 	}
 
-	return deduplicated
+	return issues
 }
 
-// walkCondition performs DFS from a given condition, tracking the current path.
-// Returns a ValidationIssue if a cycle is detected, nil otherwise.
-func walkCondition(rules *Rules, conditionName string, path map[string]bool) *ValidationIssue {
-	if path[conditionName] {
-		// We've visited this condition already on the current path — cycle detected
-		return &ValidationIssue{
-			Severity:      SeverityError,
-			ConditionName: conditionName,
-			Message:       fmt.Sprintf("circular dependency detected: condition '%s' is reachable from itself", conditionName),
-		}
+// newCycleIssue reports a cycle, starting its path from the alphabetically first condition.
+func newCycleIssue(cycle []string) ValidationIssue {
+	first := slices.Index(cycle, slices.Min(cycle))
+	path := slices.Concat(cycle[first:], cycle[:first+1])
+	return ValidationIssue{
+		Severity:      SeverityError,
+		ConditionName: path[0],
+		Message:       fmt.Sprintf("circular dependency detected: %s", formatCyclePath(path)),
 	}
+}
 
-	condition, ok := rules.Conditions[conditionName]
-	if !ok {
-		// Dangling reference — handled separately
-		return nil
-	}
-
-	path[conditionName] = true
-
-	// Follow true branch
+// nextConditions returns the sorted unique names of the conditions that a condition can lead to.
+func nextConditions(condition *Condition) []string {
+	var names []string
 	if condition.True != nil && condition.True.Next != "" {
-		if issue := walkCondition(rules, condition.True.Next, path); issue != nil {
-			return issue
-		}
+		names = append(names, condition.True.Next)
 	}
-
-	// Follow false branch
 	if condition.False != nil && condition.False.Next != "" {
-		if issue := walkCondition(rules, condition.False.Next, path); issue != nil {
-			return issue
-		}
+		names = append(names, condition.False.Next)
 	}
-
-	// Follow switch case branches
 	for _, sc := range condition.Cases {
 		if sc.Next != "" {
-			if issue := walkCondition(rules, sc.Next, path); issue != nil {
-				return issue
-			}
+			names = append(names, sc.Next)
 		}
 	}
-
-	delete(path, conditionName)
-	return nil
+	slices.Sort(names)
+	return slices.Compact(names)
 }
 
 // detectDanglingReferences checks that all next references point to existing conditions.

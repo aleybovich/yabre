@@ -1,6 +1,7 @@
 package yabre
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/dop251/goja"
@@ -13,6 +14,8 @@ type RulesRunner[Context any] struct {
 	goFunctions   map[string]func(...any) (any, error)
 	// callback to be called when a decision is made
 	decisionCallback func(msg string, args ...any)
+	// maximum number of evaluations of any one condition per run; 0 means the default
+	maxConditionEvaluations int
 }
 
 type WithOption[Context any] func(*RulesRunner[Context]) error
@@ -40,7 +43,11 @@ func WithGoFunction[Context any](name string, f any) WithOption[Context] {
 		} else if !dontWrap {
 			fn = goFuncWrapper(f)
 		} else {
-			fn = f.(func(...any) (any, error))
+			variadicFn := f.(func(...any) (any, error))
+			fn = func(args ...any) (res any, err error) {
+				defer recoverGoPanic(&err)
+				return variadicFn(args...)
+			}
 		}
 
 		runner.goFunctions[name] = fn
@@ -51,6 +58,19 @@ func WithGoFunction[Context any](name string, f any) WithOption[Context] {
 func WithDecisionCallback[Context any](callback func(msg string, args ...any)) WithOption[Context] {
 	return func(runner *RulesRunner[Context]) error {
 		runner.decisionCallback = callback
+		return nil
+	}
+}
+
+// WithMaxConditionEvaluations sets how many times a single run may evaluate any one condition
+// before it fails with an error, which protects against rules that never end. Each condition
+// is counted separately. The limit must be at least 1. The default is 10,000.
+func WithMaxConditionEvaluations[Context any](limit int) WithOption[Context] {
+	return func(runner *RulesRunner[Context]) error {
+		if limit < 1 {
+			return fmt.Errorf("max condition evaluations must be at least 1, got %d", limit)
+		}
+		runner.maxConditionEvaluations = limit
 		return nil
 	}
 }
@@ -105,6 +125,17 @@ func (rr *RulesRunner[Context]) RunRulesWithTrace(context *Context, startConditi
 // executeRules is the shared implementation for RunRules and RunRulesWithTrace.
 // When tc is nil, no tracing overhead is incurred.
 func (rr *RulesRunner[Context]) executeRules(context *Context, startCondition *Condition, tc *traceCollector) (*Context, []TraceEntry, error) {
+	if context == nil {
+		return nil, nil, errors.New("context must not be nil")
+	}
+
+	if rr.decisionCallback == nil {
+		// Use a copy: the runner may be shared by concurrent calls.
+		withCallback := *rr
+		withCallback.decisionCallback = func(string, ...any) {}
+		rr = &withCallback
+	}
+
 	rules := rr.Rules
 	vm := goja.New()
 
@@ -113,7 +144,11 @@ func (rr *RulesRunner[Context]) executeRules(context *Context, startCondition *C
 
 	// Add debug function to vm (always inject so JS code can call debug() without error)
 	if rr.debugCallback != nil {
-		vm.Set("debug", rr.debugCallback)
+		vm.Set("debug", func(args ...any) (err error) {
+			defer recoverGoPanic(&err)
+			rr.debugCallback(args...)
+			return nil
+		})
 	} else {
 		vm.Set("debug", func(...any) {})
 	}
@@ -140,10 +175,16 @@ func (rr *RulesRunner[Context]) executeRules(context *Context, startCondition *C
 	}
 
 	// Start running the conditions from the first condition
-	err = rr.runCondition(vm, rules, startCondition, tc)
+	err = rr.runCondition(vm, rules, startCondition, &runState{limit: rr.maxConditionEvaluations, tc: tc})
 
-	// Get the updated context
-	*context = vm.Get("context").ToObject(vm).Export().(Context)
+	// Get the updated context. JS may have replaced it with an incompatible value,
+	// in which case the caller's context is left as is.
+	updated, ctxErr := exportContext[Context](vm)
+	if ctxErr == nil {
+		*context = updated
+	} else if err == nil {
+		err = ctxErr
+	}
 
 	var entries []TraceEntry
 	if tc != nil {
@@ -151,4 +192,18 @@ func (rr *RulesRunner[Context]) executeRules(context *Context, startCondition *C
 	}
 
 	return context, entries, err
+}
+
+// exportContext reads the context variable from the vm and converts it back to its Go type.
+func exportContext[Context any](vm *goja.Runtime) (Context, error) {
+	var updated Context
+	var exported any
+	if ex := vm.Try(func() { exported = vm.Get("context").ToObject(vm).Export() }); ex != nil {
+		return updated, fmt.Errorf("error reading updated context: %w", ex)
+	}
+	updated, ok := exported.(Context)
+	if !ok {
+		return updated, fmt.Errorf("context was replaced with an incompatible value of type %T", exported)
+	}
+	return updated, nil
 }

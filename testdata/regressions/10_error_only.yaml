@@ -1,0 +1,8 @@
+name: regression-10-error-only
+conditions:
+  call:
+    default: true
+    check: |
+      function() { fn(); context.Continued = true; return true; }
+    true:
+      terminate: true

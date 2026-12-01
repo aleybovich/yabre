@@ -1,0 +1,19 @@
+name: regression-13-nested-loops
+
+# Runs the inner loop 3 times for each of 4 rounds of the outer loop.
+conditions:
+  outer:
+    default: true
+    check: |
+      function() { return context.N < 12; }
+    true:
+      next: inner
+    false:
+      terminate: true
+  inner:
+    check: |
+      function() { context.N++; return context.N % 3 !== 0; }
+    true:
+      next: inner
+    false:
+      next: outer

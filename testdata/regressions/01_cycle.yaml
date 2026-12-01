@@ -1,0 +1,13 @@
+name: regression-01-cycle
+conditions:
+  first:
+    default: true
+    check: |
+      function() { return true; }
+    true:
+      next: second
+  second:
+    check: |
+      function() { return true; }
+    true:
+      next: first

@@ -1,0 +1,8 @@
+name: regression-02-context-reassigned
+conditions:
+  replace:
+    default: true
+    check: |
+      function() { context = { Other: 1 }; return true; }
+    true:
+      terminate: true

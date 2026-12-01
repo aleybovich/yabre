@@ -32,7 +32,7 @@ type TraceEntry struct {
 }
 
 // traceCollector is a per-call accumulator for trace entries. It is created
-// inside RunRulesWithTrace and passed through runCondition/runAction by pointer.
+// inside RunRulesWithTrace and passed through runCondition/evaluateCondition by pointer.
 // It is never stored on RulesRunner, ensuring goroutine-safety.
 type traceCollector struct {
 	entries []TraceEntry

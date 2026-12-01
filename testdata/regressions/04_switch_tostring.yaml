@@ -1,0 +1,15 @@
+name: regression-04-switch-tostring
+conditions:
+  start:
+    default: true
+    check: |
+      function() { return true; }
+    true:
+      next: route
+  route:
+    type: switch
+    check: |
+      function() { return { toString() { throw new Error("toString failed"); } }; }
+    cases:
+      default:
+        terminate: true
